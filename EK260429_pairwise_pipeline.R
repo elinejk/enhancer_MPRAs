@@ -47,11 +47,10 @@ df_combined <- df_combined %>%
                                 str_detect(cell_type, "HEK293") ~ "HEK293",
                                 str_detect(cell_type, "SY5Y") ~ "SH-SY5Y",
                                 TRUE ~ "other"),
-         admission_group = case_when(str_detect(admission, "AAV|episomal") ~ "episomal",
+         admission_group = case_when(str_detect(admission, "AAV|episomal|transfected") ~ "episomal",
                                      str_detect(admission, "lentiviral") ~ "lentiviral",
                                      TRUE ~ "other")
   )
-
 
 ### PAIRWISE COMPARISON EFFECT FUNCTIONS ###
 # Functions for effects
