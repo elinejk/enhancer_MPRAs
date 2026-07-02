@@ -8,6 +8,16 @@ library(ggpubr)
 library(data.table)
 
 ### SET UP DATA ###
+## The file below has for each study a separate sheet. Each tab contains the following columns: 
+# variant_id: in the format chr:pos:ref:alt, with alleles based on the reference strand
+# snp_info_tested_based: in the format chr:pos:ref:alt. Alleles are the ones that were assigned REF and ALT by the study and can thereby differ from variant_id
+# rsID
+# study
+# cell_type: in case the variant was tested in multiple cell types, it is listed once for each cell type to make sure each cell type has its own entry
+# ref_eff, alt_eff, logFC, p_value, fdr_p_value: provided by the study
+# significance: in the cell type
+# fdr, tool, admission, promoter, fragment_length, variant_position, orf, avg_bc: metadata provided by the study that was used for segregation
+
 file_path <- "V:/ddata/CELB/poot/Eline Koornstra/MPRA_project/Variants/mpra_new_masterfiles_28042026.xlsx"
 
 # Get sheet names (= studies)
@@ -29,18 +39,6 @@ df_combined <- df_combined %>%
     fragment_length = as.numeric(if ("fragment_length" %in% colnames(.)) fragment_length else NA),
     logFC = as.numeric(if ("logFC" %in% colnames(.)) logFC else NA)
   )
-
-## SANITY CHECKS ##
-# Check required columns exist
-required_cols <- c("variant_id", "cell_type", "significance", "study")
-
-missing_cols <- setdiff(required_cols, colnames(df_combined))
-missing_cols  # should be empty
-
-# Check duplicates (should NOT exist)
-df_combined %>%
-  count(study, variant_id, cell_type) %>%
-  filter(n > 1)
 
 
 ### CELL TYPE GROUPINGS ###
@@ -153,7 +151,6 @@ calc_replication <- function(d) {
   positive_rate_B <- ifelse(n_tested == 0, NA, n_sig_B / n_tested)
   replication_rate <- ifelse(n_sig_A == 0, NA, n_sig_A_and_B / n_sig_A)
   
-  
   tibble(
     n_tested = n_tested,
     n_sig_A = n_sig_A,
@@ -224,8 +221,7 @@ make_pairwise_global <- function(df, studyA, studyB) {
              suffix = c("_A", "_B"))
 }
 
-
-# Function to combine on variant_id and cell_type
+# Function to combine on variant_id and cell_group
 collapse_study_group <- function(df) {
   df %>%
     group_by(study, variant_id, snp_info_testedbased, cell_group) %>%
@@ -253,7 +249,7 @@ make_pairwise_group <- function(df, studyA, studyB, group_name) {
              suffix = c("_A", "_B"))
 }
 
-# function to combine on variant id and tool
+# Function to combine on variant id and tool
 make_pairwise_tool <- function(df, studyA, studyB) {
   dfA <- df %>% filter(study == studyA)
   dfB <- df %>% filter(study == studyB)
@@ -263,7 +259,7 @@ make_pairwise_tool <- function(df, studyA, studyB) {
              suffix = c("_A", "_B"))
 }
 
-# function to combine on variant id and admission
+# Function to combine on variant id and admission
 make_pairwise_ad <- function(df, studyA, studyB) {
   dfA <- df %>% filter(study == studyA)
   dfB <- df %>% filter(study == studyB)
@@ -282,8 +278,7 @@ pairs <- expand.grid(
 ) %>%
   filter(study_A != study_B)
 
-
-# variant_id
+# Pairwise comparison on variant_id only
 df_global <- collapse_study(df_combined)
 
 results_global <- map_dfr(1:nrow(pairs), function(i) {
@@ -317,31 +312,7 @@ results_global %>%
   group_by(study_B) %>%
   summarise(average_positive_rate_B = mean(positive_rate_B))
 
-example_pair <- make_pairwise_global(
-  df_global,
-  "Study1",
-  "Study2"
-)
-
-curve_results <- calc_threshold_curve(
-  example_pair
-)
-
-ggplot(curve_results,
-       aes(fraction,
-           concordance)) +
-  geom_line() +
-  geom_point()
-
-ggplot(curve_results,
-       aes(fraction,
-           correlation)) +
-  geom_line() +
-  geom_point()
-
-
-
-# cell line + variant_id
+# Pairwise comparison on cell group and variant_id
 df_cell <- collapse_study_group(df_combined)
 
 results_matched <- map_dfr(1:nrow(pairs), function(i) {
@@ -378,7 +349,7 @@ results_matched <- map_dfr(1:nrow(pairs), function(i) {
 
 results_matched <- results_matched[results_matched$n_sig_A >= 5 & !results_matched$cell_group == "other", ]
 
-# NSC + NPC
+# Pairwise comparison for NSC + NPC
 df_cell <- collapse_study_group(df_combined)
 
 results_npc <- map_dfr(1:nrow(pairs), function(i) {
@@ -388,49 +359,28 @@ results_npc <- map_dfr(1:nrow(pairs), function(i) {
   d <- make_pairwise_group(df_cell, p$study_A, p$study_B, "NPC/NSC")
   
   rep_stats <- calc_replication(d)
+  perm_stats <- calc_empirical_p(d)
+  top_stats <- calc_top_effect_metrics(d,top_fraction = 0.10)
   
   tibble(
     study_A = p$study_A,
     study_B = p$study_B
   ) %>%
     bind_cols(rep_stats) %>%
+	bind_cols(perm_stats) %>%
+	bind_cols(top_stats) %>%
     mutate(
       jaccard = calc_jaccard(d),
       direction_concordance = calc_direction(d),
       effect_correlation = calc_correlation(d),
-      empirical_p = calc_empirical_p(d),
       type = "NSC/NPC"
     )
 })
 
 results_npc <- results_npc[results_npc$n_sig_A >= 5, ]
 
-# HEK293
-results_hek <- map_dfr(1:nrow(pairs), function(i) {
-  
-  p <- pairs[i, ]
-  
-  d <- make_pairwise_group(df_cell, p$study_A, p$study_B, "HEK293")
-  
-  rep_stats <- calc_replication(d)
-  
-  tibble(
-    study_A = p$study_A,
-    study_B = p$study_B
-  ) %>%
-    bind_cols(rep_stats) %>%
-    mutate(
-      jaccard = calc_jaccard(d),
-      direction_concordance = calc_direction(d),
-      effect_correlation = calc_correlation(d),
-      empirical_p = calc_empirical_p(d),
-      type = "HEK"
-    )
-})
-
-results_hek <- results_hek[results_hek$n_sig_A >= 5, ]
-
-# Tool
+					
+# Pairwise comparison on tool
 results_tool <- map_dfr(1:nrow(pairs), function(i) {
   
   p <- pairs[i, ]
@@ -455,7 +405,7 @@ results_tool <- map_dfr(1:nrow(pairs), function(i) {
 
 results_tool <- results_tool[results_tool$n_sig_A >= 5, ]
 
-# Admission
+# Pairwise comparison on admission
 results_admission <- map_dfr(1:nrow(pairs), function(i) {
   
   p <- pairs[i, ]
@@ -463,17 +413,20 @@ results_admission <- map_dfr(1:nrow(pairs), function(i) {
   d <- make_pairwise_ad(df_global, p$study_A, p$study_B)
   
   rep_stats <- calc_replication(d)
+  perm_stats <- calc_empirical_p(d)
+  top_stats <- calc_top_effect_metrics(d,top_fraction = 0.10)
   
   tibble(
     study_A = p$study_A,
     study_B = p$study_B
   ) %>%
     bind_cols(rep_stats) %>%
+	bind_cols(perm_stats) %>%
+	bind_cols(top_stats) %>%
     mutate(
       jaccard = calc_jaccard(d),
       direction_concordance = calc_direction(d),
       effect_correlation = calc_correlation(d),
-      empirical_p = calc_empirical_p(d),
       type = "id + admission"
     )
 })
@@ -483,7 +436,6 @@ results_admission <- results_admission[results_admission$n_sig_A >= 5, ]
 
 ### PLOTS ###
 library(RColorBrewer)
-
 
 # create extra data tables
 diag_rows <- tibble(study_A = studies,
@@ -506,13 +458,10 @@ diag_rows <- tibble(study_A = studies,
                     type = "id")
 
 res_global_plot <- rbind(results_global, diag_rows)
-
-#res_global_filt <- results_global[results_global$n_sig_A >= 5, ]
-#res_global_filt <- rbind(res_global_filt, diag_rows)
 res_global_filt <- res_global_plot %>%
   complete(study_A = studies, study_B = studies)
 
-# plots
+# heatmaps for replication rate and jaccard index
 global_heatmap <- ggplot(res_global_filt, aes(y=study_A, x=study_B, fill = replication_rate)) +
   geom_tile(color = "black") + 
   geom_text(aes(label = round(replication_rate, 2)), color = "black", size = 4) +
@@ -522,7 +471,6 @@ global_heatmap <- ggplot(res_global_filt, aes(y=study_A, x=study_B, fill = repli
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
 
-
 global_ji <- ggplot(res_global_filt, aes(y=study_A, x=study_B, fill = jaccard)) +
   geom_tile(color = "black") + 
   geom_text(aes(label = round(jaccard, 2)), color = "black", size = 4) +
@@ -531,7 +479,6 @@ global_ji <- ggplot(res_global_filt, aes(y=study_A, x=study_B, fill = jaccard)) 
   labs(x = "Replicating study", y = "Discovery study") +
   theme_minimal() +
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
-
 
 # correlation and concordance
 res_corr <- results_global[!is.na(results_global$direction_concordance), ]
@@ -550,7 +497,6 @@ corr_plot <- ggplot(res_corr, aes(x = label, y = effect_correlation)) +
   coord_flip() +
   theme_bw()
 
-
 # positive rate
 # full color range = c("#A6CEE3","#1F78B4","#B2DF8A","#33A02C","#FB9A99","#E31A1C",
 #"#FDBF6F","#FF7F00","#CAB2D6","#6A3D9A", "#B15928")
@@ -568,7 +514,6 @@ pos_plot <- ggplot(results_global, aes(x = study_B, y = positive_rate_B, color =
   theme_bw() +
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
 
-
 pl2 <- ggplot(results_global, aes(x = positive_rate_B, y = replication_rate)) +
   geom_point(aes(color = study_B)) +
   geom_smooth(method = "lm", se=FALSE, color = "black") +
@@ -579,7 +524,6 @@ pl2 <- ggplot(results_global, aes(x = positive_rate_B, y = replication_rate)) +
   scale_color_manual(values=c("#CC79A7","#D55E00","#E69F00","#F5C710",
                               "#56B4E9","#0072B2","#009E73")) +
   theme_bw()
-
 
 # Random versus observed replication
 plot_df <- results_global %>%
@@ -600,7 +544,7 @@ deltaplot <- ggplot(plot_df, aes(delta_replication, study_B, colour = study_A, s
 
 
 
-### STANDARDIZED PVALUE ###
+### STANDARDIZED PVALUE ANALYSIS ###
 df_combined$fdr_p_value <- as.numeric(df_combined$fdr_p_value)
 df_combined$new_p_value <- ifelse(is.na(df_combined$fdr_p_value), df_combined$p_value, df_combined$fdr_p_value)
 
@@ -624,17 +568,20 @@ results_fdr <- map_dfr(1:nrow(pairs), function(i) {
   d <- make_pairwise_global(df, p$study_A, p$study_B)
   
   rep_stats <- calc_replication(d)
+  perm_stats <- calc_empirical_p(d)
+  top_stats <- calc_top_effect_metrics(d,top_fraction = 0.10)
   
   tibble(
     study_A = p$study_A,
     study_B = p$study_B
   ) %>%
     bind_cols(rep_stats) %>%
+	bind_cols(perm_stats) %>%
+	bind_cols(top_stats) %>%
     mutate(
       jaccard = calc_jaccard(d),
       direction_concordance = calc_direction(d),
       effect_correlation = calc_correlation(d),
-      empirical_p = calc_empirical_p(d),
       type = "id"
     )
 })
@@ -651,10 +598,14 @@ diag_rows <- tibble(study_A = studies,
                     positive_rate_A = NA,
                     positive_rate_B = NA,
                     replication_rate = 1,
-					jaccard = 1,
+                    empirical_p = NA,
+                    n_top = NA,
+                    top_direction_concordance = NA,
+                    top_effect_correlation = NA,
+                    random_replication_rate = 1,
+                    jaccard = 1,
                     direction_concordance = NA,
                     effect_correlation = NA,
-                    empirical_p = NA,
                     type = "id")
 					
 res_fdr_plot <- rbind(results_fdr, diag_rows)
@@ -671,9 +622,7 @@ fdr_heatmap <- ggplot(res_fdr_filt, aes(y=study_A, x=study_B, fill = replication
   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1))
 
 
-
-
-
+					   
 ### METADATA ###
 study_meta <- df_combined %>%
   group_by(study) %>%
@@ -687,48 +636,37 @@ study_meta <- df_combined %>%
     .groups = "drop"
   )
 
-
 # Add to results
 results_with_meta <- results_global %>%
   left_join(study_meta, by = c("study_A" = "study")) %>%
-  rename(
-    admission_A = admission_group,
-    promoter_A = promoter,
-    fragment_length_A = fragment_length,
-    barcode_A = average_barcode,
-    tool_A = tool
-  ) %>%
+  rename(admission_A = admission_group,
+		 promoter_A = promoter,
+		 fragment_length_A = fragment_length,
+		 barcode_A = average_barcode,
+		 tool_A = tool) %>%
   left_join(study_meta, by = c("study_B" = "study")) %>%
-  rename(
-    admission_B = admission_group,
-    promoter_B = promoter,
-    fragment_length_B = fragment_length,
-    barcode_B = average_barcode,
-    tool_B = tool
-  )
+  rename(admission_B = admission_group,
+		 promoter_B = promoter,
+		 fragment_length_B = fragment_length,
+		 barcode_B = average_barcode,
+		 tool_B = tool)
 
 results_with_meta <- results_with_meta %>%
-  mutate(
-    same_admission = case_when(
-      is.na(admission_A) | is.na(admission_B) ~ "unknown",
-      admission_A == admission_B ~ "same",
-      TRUE ~ "different"
-    ),
-    same_tool = case_when(
-      is.na(tool_A) | is.na(tool_B) ~ "unknown",
-      tool_A == tool_B ~ "same",
-      TRUE ~ "different"
-    )
-  )
+  mutate(same_admission = case_when(
+	  		is.na(admission_A) | is.na(admission_B) ~ "unknown",
+	  		admission_A == admission_B ~ "same",
+      		TRUE ~ "different"),
+		 same_tool = case_when(
+      		is.na(tool_A) | is.na(tool_B) ~ "unknown",
+      		tool_A == tool_B ~ "same",
+     		TRUE ~ "different"))
 
 # comparison variables
 results_with_meta <- results_with_meta %>%
-  mutate(
-    same_admission = admission_A == admission_B,
-    same_tool = tool_A == tool_B,
-    fragment_length_diff = abs(fragment_length_A - fragment_length_B),
-    barcode_diff = abs(as.numeric(barcode_A) - as.numeric(barcode_B))
-  )
+  mutate(same_admission = admission_A == admission_B,
+		 same_tool = tool_A == tool_B,
+		 fragment_length_diff = abs(fragment_length_A - fragment_length_B),
+		 barcode_diff = abs(as.numeric(barcode_A) - as.numeric(barcode_B)))
 
 # simple checks
 results_with_meta %>%
@@ -739,6 +677,7 @@ results_with_meta %>%
        group_by(same_tool) %>%
        summarise(mean_replication = mean(replication_rate, na.rm = TRUE))
 
+					   
 ### MODELLING ###
 # LMM model
 model <- lm(replication_rate ~ 
@@ -750,7 +689,4 @@ model <- lm(replication_rate ~
 
 summary(model)
 
-
-
-# PCA
 
