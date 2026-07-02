@@ -59,17 +59,17 @@ study_meta # view so you can make the dts below
 
 # Non-continuous variables
 var_df <- data.table(
-  category = c("admission", "admission", "admission",
-               "promoter", "promoter",
-               "ORF", "ORF", "ORF", "ORF",
+  category = c("admission", "admission",
+               "promoter", 
+               "ORF", "ORF", "ORF", "ORF", "ORF",
                "processing", "processing", "processing"),
-  subcategory = c("Episomal", "Lentiviral", "unknown",
-                  "minP", "miniP",
-                  "GFP", "dsRed", "Luciferase-like", "Fragment",
+  subcategory = c("Episomal", "Lentiviral", 
+                  "minP",
+                  "GFP", "dsRed", "Luciferase-like", "STARR-seq", "Unknown",
                   "mpralm", "MPRAnalyze", "other"),
-  count = c(5, 3, 3,
-            10, 1,
-            4, 2, 4, 1,
+  count = c(8, 3, 
+            11,
+            3, 2, 4, 1, 1, 
             3, 4, 4)
 )
 
