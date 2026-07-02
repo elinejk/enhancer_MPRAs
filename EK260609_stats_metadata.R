@@ -31,17 +31,6 @@ df_combined <- df_combined %>%
   )
 
 
-### CELL TYPE GROUPINGS ###
-df_combined <- df_combined %>%
-  mutate(cell_group = case_when(str_detect(cell_type, "NSC|NPC") ~ "NPC/NSC",
-                                str_detect(cell_type, "HEK293") ~ "HEK293",
-                                TRUE ~ "other"),
-         admission_group = case_when(str_detect(admission, "AAV|episomal") ~ "episomal",
-                                     str_detect(admission, "lentiviral") ~ "lentiviral",
-                                     TRUE ~ "other")
-  )
-
-
 ### METADATA ###
 study_meta <- df_combined %>%
   group_by(study) %>%
@@ -55,11 +44,11 @@ study_meta <- df_combined %>%
     .groups = "drop"
   )
 
-
-
+                      
 ### METADATA PLOTS ###
 study_meta # view so you can make the dts below
 
+# Non-continuous variables
 var_df <- data.table(
   category = c("admission", "admission", "admission",
                "promoter", "promoter",
@@ -83,8 +72,10 @@ varplot <- ggplot(var_df, aes(x = count, y = subcategory, fill = category)) +
   theme(strip.background = element_blank(), strip.placement = "outside", 
         legend.position = "none")
 
+# Continuous variables
 study_meta$average_barcode <- as.numeric(study_meta$average_barcode)
-count_df <- study_meta %>%
+
+                       count_df <- study_meta %>%
   pivot_longer(cols = c("fragment_length", "average_barcode"),
                names_to = "Category",
                values_to = "Count")
@@ -96,6 +87,7 @@ countplot <- ggplot(count_df, aes(x = Count, y = Category, fill = Category)) +
   theme_bw() +
   theme(legend.position = "none")
 
+                       
 ### STATS ###
 summary_df <- unique(df_combined[, c("variant_id", "study")])
 sig_df <- df_combined[, c("variant_id", "study", "significance")]
@@ -107,7 +99,6 @@ summary_df <- summary_df %>%
 
 # Number of variants tested in more than one study
 summary_df <- summary_df[summary_df$n_studies > 1, ]
-
 
 # Significant variants among the shared tested variants
 sig <- unique(sig_df[sig_df$variant_id %in% summary_df$variant_id & sig_df$significance == 1, ])
@@ -138,6 +129,7 @@ sig_t <- sig_t %>%
 table(sig_t$n_tested, sig_t$n_signif)
 table(sig_t$tested_is_sig)
 
+                       
 ### UPSET PLOT ##
 # prepare file
 sig_list <- list()
