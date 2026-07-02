@@ -30,6 +30,15 @@ df_combined <- df_combined %>%
     logFC = as.numeric(if ("logFC" %in% colnames(.)) logFC else NA)
   )
 
+df_combined <- df_combined %>%
+  mutate(cell_group = case_when(str_detect(cell_type, "NSC|NPC") ~ "NPC/NSC",
+                                str_detect(cell_type, "HEK293") ~ "HEK293",
+                                str_detect(cell_type, "SY5Y") ~ "SH-SY5Y",
+                                TRUE ~ "other"),
+         admission_group = case_when(str_detect(admission, "AAV|episomal|transfected") ~ "episomal",
+                                     str_detect(admission, "lentiviral") ~ "lentiviral",
+                                     TRUE ~ "other")
+  )
 
 ### METADATA ###
 study_meta <- df_combined %>%
