@@ -6,7 +6,6 @@ library(stringr)
 library(ggplot2)
 library(ggpubr)
 
-
 ### SET UP DATA ###
 file_path <- "V:/ddata/CELB/poot/Eline Koornstra/MPRA_project/Variants/mpra_new_masterfiles_28042026.xlsx"
 
@@ -27,23 +26,13 @@ df_combined <- df_combined %>%
   mutate(
     significance = as.numeric(if ("significance" %in% colnames(.)) significance else NA),
     fragment_length = as.numeric(if ("fragment_length" %in% colnames(.)) fragment_length else NA),
-    logFC = as.numeric(if ("logFC" %in% colnames(.)) logFC else NA)
-  )
-
-
-
-
-### CELL TYPE GROUPINGS ###
-df_combined <- df_combined %>%
-  mutate(cell_group = case_when(str_detect(cell_type, "NSC|NPC") ~ "NPC/NSC",
-                                str_detect(cell_type, "HEK293") ~ "HEK293",
-                                TRUE ~ "other"),
-         admission_group = case_when(str_detect(admission, "AAV|episomal") ~ "episomal",
+    logFC = as.numeric(if ("logFC" %in% colnames(.)) logFC else NA),
+    admission_group = case_when(str_detect(admission, "AAV|episomal") ~ "episomal",
                                      str_detect(admission, "lentiviral") ~ "lentiviral",
-                                     TRUE ~ "other")
+                                     TRUE ~ "other"
   )
 
-
+                       
 ### SELECT GUO ###
 guo <- df_combined[df_combined$study == "guo", ]
 guo_s <- df_combined[df_combined$study == "guo" & df_combined$significance == 1, ]
@@ -75,7 +64,6 @@ ggplot(summary_df, aes(x = cell_type, y = n_variants, fill = category)) +
   theme_bw() +
   labs(x = "Cell type", y = "Number of significant variants") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
-
 
 ggplot(summary_df, aes(x = cell_type, y = n_variants, fill = category)) +
   geom_bar(stat = "identity", position = "fill") +
@@ -118,20 +106,12 @@ results_guo <- map_dfr(discovery_studies, function(studyA) {
       filter(cell_type == ct)
     
     # shared variants
-    d <- inner_join(
-      dfA,
-      dfB,
-      by = "variant_id",
-      suffix = c("_A", "_B")
-    )
+    d <- inner_join(dfA, dfB, by = "variant_id", suffix = c("_A", "_B"))
     
     rep_stats <- calc_replication(d)
     
-    tibble(
-      discovery_study = studyA,
-      guo_cell_type = ct
-    ) %>%
-      bind_cols(rep_stats)
+    tibble(discovery_study = studyA, guo_cell_type = ct) %>%
+    bind_cols(rep_stats)
   })
 })
 
